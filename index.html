@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Robô LED Azul — Boca Falante</title>
+
+<style>
+:root{
+  --bg1:#030b18;
+  --bg2:#000409;
+
+  --led:#4fd2ff;
+  --ledStrong:#b6f1ff;
+
+  --dark:#072a45;
+  --glow:rgba(60,200,255,.70);
+  --glow2:rgba(60,200,255,.35);
+}
+
+*{box-sizing:border-box;margin:0;padding:0}
+
+body{
+  min-height:100vh;
+  background: radial-gradient(1000px 600px at 50% 20%, #07233d, #01060d);
+  display:flex;
+  justify-content:center;
+  align-items:flex-start;
+  padding-top:20px;
+  overflow:hidden;
+  font-family:system-ui;
+}
+
+.robot{
+  width:95vw;
+  max-width:520px;
+  height:42vh;
+  min-height:240px;
+  position:relative;
+  background:linear-gradient(#061a30,#020911);
+  border-radius:22px;
+  box-shadow:0 20px 60px rgba(0,0,0,.7);
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  border:1px solid rgba(255,255,255,.06);
+}
+
+/* faixa dos olhos */
+.band{
+  width:92%;
+  height:42%;
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  position:relative;
+  padding:0 4%;
+}
+
+/* Olhos LED (grade) */
+.eye{
+  width:34%;
+  height:100%;
+  display:grid;
+  grid-template-columns:repeat(6,1fr);
+  gap:6px;
+  position:relative;
+  filter: drop-shadow(0 0 10px rgba(60,200,255,.12));
+}
+
+.dot{
+  width:100%;
+  aspect-ratio:1/1;
+  border-radius:50%;
+  background:var(--dark);
+  box-shadow:0 0 4px #000;
+  transition:transform .08s, filter .08s, background .08s, box-shadow .08s, opacity .08s;
+  opacity:.9;
+}
+
+.dot.on{
+  background:var(--ledStrong);
+  box-shadow:0 0 14px var(--glow);
+  opacity:1;
+}
+
+/* Boca (matriz) */
+.mouthWrap{
+  position:absolute;
+  bottom:11%;
+  width:78%;
+  height:36%;
+  display:flex;
+  align-items:flex-end;
+  justify-content:center;
+}
+
+.mouth{
+  width:100%;
+  height:100%;
+  display:grid;
+  grid-template-columns:repeat(15, 1fr);
+  gap:8px;
+  align-items:end;
+  padding:0 2%;
+}
+
+/* cada coluna da boca (equalizador) */
+.mCol{
+  width:100%;
+  height:100%;
+  display:flex;
+  flex-direction:column;
+  justify-content:flex-end;
+  gap:6px;
+}
+
+/* cada “pixel” vertical */
+.mPix{
+  width:100%;
+  height:12%;
+  border-radius:10px;
+  background:var(--dark);
+  box-shadow:0 0 4px rgba(0,0,0,.6);
+  transition:transform .08s, background .08s, box-shadow .08s, opacity .08s;
+  opacity:.85;
+}
+
+.mPix.on{
+  background:var(--led);
+  box-shadow:0 0 16px var(--glow);
+  opacity:1;
+}
+
+/* botão de fallback (se o microfone não iniciar sozinho) */
+#startBtn{
+  position:absolute;
+  bottom:10px;
+  right:10px;
+  padding:10px 12px;
+  border-radius:14px;
+  border:1px solid rgba(255,255,255,.14);
+  background:rgba(0,0,0,.35);
+  color:#d8f6ff;
+  font-weight:600;
+  cursor:pointer;
+  display:none;
+  backdrop-filter: blur(6px);
+}
+#startBtn:active{ transform:scale(.98); }
+
+@media (max-width:480px){
+  .mouth{ gap:6px; }
+  .eye{ gap:5px; }
+}
+</style>
+</head>
+
+<body>
+
+<div class="robot">
+  <div class="band">
+    <div class="eye" id="leftEye"></div>
+    <div class="eye" id="rightEye"></div>
+  </div>
+
+  <div class="mouthWrap">
+    <div class="mouth" id="mouth"></div>
+  </div>
+
+  <button id="startBtn">Ativar microfone</button>
+</div>
+
+<script>
+let audioCtx, analyser, data, stream;
+let smooth = 0;
+let lastBlink = 0;
+let blinkActive = false;
+
+const leftEye = document.getElementById("leftEye");
+const rightEye = document.getElementById("rightEye");
+const mouth = document.getElementById("mouth");
+const startBtn = document.getElementById("startBtn");
+
+/* ========= UI ========= */
+function createEye(eye){
+  for(let i=0;i<36;i++){
+    const d=document.createElement("div");
+    d.className="dot on";
+    eye.appendChild(d);
+  }
+}
+createEye(leftEye);
+createEye(rightEye);
+
+/* Boca: 15 colunas, cada uma com 8 pixels verticais */
+const COLS = 15;
+const PIX = 8;
+
+for(let c=0;c<COLS;c++){
+  const col=document.createElement("div");
+  col.className="mCol";
+  col.dataset.col = c;
+  for(let p=0;p<PIX;p++){
+    const px=document.createElement("div");
+    px.className="mPix";
+    col.appendChild(px);
+  }
+  mouth.appendChild(col);
+}
+
+/* ========= BLINK + EXPRESSÃO ========= */
+/* piscar mais natural (intervalo variável) */
+function scheduleBlink(){
+  const t = 2800 + Math.random()*2600; // 2.8s a 5.4s
+  setTimeout(() => {
+    blinkActive = true;
+    setTimeout(() => { blinkActive = false; scheduleBlink(); }, 120);
+  }, t);
+}
+scheduleBlink();
+
+/* ========= ÁUDIO ========= */
+async function startAudio(){
+  try{
+    audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true
+      }
+    });
+
+    const source = audioCtx.createMediaStreamSource(stream);
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 1024;               // mais resolução
+    analyser.smoothingTimeConstant = 0.8;  // mais “suave”/humano
+    data = new Uint8Array(analyser.fftSize);
+
+    source.connect(analyser);
+    startBtn.style.display="none";
+    loop();
+  }catch(e){
+    // se bloquear autoplay, mostra botão
+    startBtn.style.display="block";
+    console.warn("Microfone não iniciou automaticamente:", e);
+  }
+}
+
+startBtn.addEventListener("click", startAudio);
+
+/* tenta iniciar sozinho */
+startAudio();
+
+/* mede volume RMS */
+function getLevel(){
+  analyser.getByteTimeDomainData(data);
+  let sum=0;
+  for(let i=0;i<data.length;i++){
+    const n=(data[i]-128)/128;
+    sum+=n*n;
+  }
+  // ganho pra ficar bem perceptível
+  let level = Math.sqrt(sum/data.length) * 6.5;
+  return Math.min(1.2, level); // limita
+}
+
+/* ========= ANIMAÇÃO ========= */
+function loop(){
+  const level = getLevel();
+  smooth = smooth + (level - smooth) * 0.22;
+
+  animateMouth(smooth);
+  animateEyes(smooth);
+
+  requestAnimationFrame(loop);
+}
+
+/* Boca com “sorriso falante”:
+   - formato curvo (sorriso) como base
+   - abre mais no centro conforme volume
+   - pixels acendem de baixo pra cima (e dá impressão de cima/baixo)
+*/
+function animateMouth(v){
+  // “abertura” geral da boca (0..1)
+  const open = Math.max(0, Math.min(1, (v - 0.03) / 0.65));
+
+  // curva de sorriso: menos nas pontas, mais no meio
+  // e quando fala, o “miolo” abre muito mais
+  for(let c=0;c<COLS;c++){
+    const col = mouth.children[c];
+    const x = (c/(COLS-1))*2 - 1;          // -1..1
+    const smile = 1 - (x*x);               // 0..1 (pico no meio)
+    const wobble = 0.08*Math.sin(Date.now()/90 + c); // vibração viva
+
+    // base: sorriso suave mesmo em silêncio
+    const base = 0.18 + 0.22*smile;
+
+    // fala: cresce mais no meio e um pouco nas laterais
+    const talk = open * (0.35 + 0.75*smile) + wobble;
+
+    // altura total (0..1.2)
+    let h = base + talk;
+
+    // converte pra pixels
+    let lit = Math.round(h * PIX);
+    lit = Math.max(0, Math.min(PIX, lit));
+
+    // acende pixels, mas com "tremido" de fala (liga/desliga 1 pixel topo)
+    for(let p=0;p<PIX;p++){
+      const px = col.children[p];
+      const on = (PIX-1-p) < lit; // de baixo pra cima
+      px.classList.toggle("on", on);
+      // micro escala pra parecer “mexendo”
+      if(on){
+        const s = 1 + 0.08*open + 0.04*Math.sin(Date.now()/70 + p*0.6 + c);
+        px.style.transform = `scaleY(${s})`;
+      }else{
+        px.style.transform = "scaleY(1)";
+      }
+    }
+  }
+}
+
+/* Olhos:
+   - pisca (apaga quase tudo por um instante)
+   - reativo ao áudio: brilho/vida, com padrão “pulando”
+*/
+function animateEyes(v){
+  const open = Math.max(0, Math.min(1, (v - 0.02) / 0.70));
+  const dots = [...leftEye.children, ...rightEye.children];
+
+  // quando pisca: apaga as linhas do meio (efeito pálpebra)
+  if(blinkActive){
+    dots.forEach((d, idx)=>{
+      // apaga mais as linhas centrais, deixa alguns cantos acesos
+      const row = Math.floor((idx%36)/6);
+      const keep = (row===0 || row===5) && (Math.random()>0.4);
+      d.classList.toggle("on", keep);
+      d.style.filter = "none";
+      d.style.transform = "scale(1)";
+    });
+    return;
+  }
+
+  // padrão base: tudo aceso, mas com “sparkle” conforme áudio
+  const sparkleChance = 0.08 + open*0.25;
+  dots.forEach((d, i)=>{
+    // alguns apagam/aceso alternado pra dar vida
+    const sparkle = (Math.random() < sparkleChance) ? 1 : 0;
+
+    // força de brilho
+    const strong = (open > 0.05) ? (Math.random() < (0.55 + open*0.35)) : true;
+    d.classList.toggle("on", strong);
+
+    // se tem sparkle, dá “pulo” e brilho extra
+    const pop = sparkle ? (1 + 0.12 + open*0.25) : (1 + open*0.10);
+    d.style.transform = `scale(${pop})`;
+
+    const glow = 0.35 + open*0.9 + sparkle*0.6;
+    d.style.filter = `drop-shadow(0 0 ${6 + 16*glow}px rgba(60,200,255,${0.12 + 0.35*glow}))`;
+  });
+}
+</script>
+
+</body>
+</html>
